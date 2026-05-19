@@ -27,9 +27,9 @@ class UeCmdHandler
     void handleCmd(NmUeCliCommand &msg);
 
   private:
-    void pauseTasks();
-    void unpauseTasks();
-    bool isAllPaused();
+    void pauseTasks(bool pauseRrcAndRls);
+    void unpauseTasks(bool pauseRrcAndRls);
+    bool isAllPaused(bool pauseRrcAndRls);
 
   private:
     void handleCmdImpl(NmUeCliCommand &msg);

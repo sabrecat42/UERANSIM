@@ -44,24 +44,45 @@ void UeCmdHandler::sendError(const InetAddress &address, const std::string &outp
     m_base->cliCallbackTask->push(std::make_unique<app::NwCliSendResponse>(address, output, true));
 }
 
-void UeCmdHandler::pauseTasks()
+static bool IsNasSideEffectCommand(const app::UeCliCommand &cmd)
+{
+    switch (cmd.present)
+    {
+    case app::UeCliCommand::DE_REGISTER:
+    case app::UeCliCommand::PS_RELEASE:
+    case app::UeCliCommand::PS_RELEASE_ALL:
+    case app::UeCliCommand::PS_ESTABLISH:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void UeCmdHandler::pauseTasks(bool pauseRrcAndRls)
 {
     m_base->nasTask->requestPause();
-    m_base->rrcTask->requestPause();
-    m_base->rlsTask->requestPause();
+    if (pauseRrcAndRls)
+    {
+        m_base->rrcTask->requestPause();
+        m_base->rlsTask->requestPause();
+    }
 }
 
-void UeCmdHandler::unpauseTasks()
+void UeCmdHandler::unpauseTasks(bool pauseRrcAndRls)
 {
     m_base->nasTask->requestUnpause();
-    m_base->rrcTask->requestUnpause();
-    m_base->rlsTask->requestUnpause();
+    if (pauseRrcAndRls)
+        m_base->rrcTask->requestUnpause();
+    if (pauseRrcAndRls)
+        m_base->rlsTask->requestUnpause();
 }
 
-bool UeCmdHandler::isAllPaused()
+bool UeCmdHandler::isAllPaused(bool pauseRrcAndRls)
 {
     if (!m_base->nasTask->isPauseConfirmed())
         return false;
+    if (!pauseRrcAndRls)
+        return true;
     if (!m_base->rrcTask->isPauseConfirmed())
         return false;
     if (!m_base->rlsTask->isPauseConfirmed())
@@ -71,7 +92,8 @@ bool UeCmdHandler::isAllPaused()
 
 void UeCmdHandler::handleCmd(NmUeCliCommand &msg)
 {
-    pauseTasks();
+    bool pauseRrcAndRls = !IsNasSideEffectCommand(*msg.cmd);
+    pauseTasks(pauseRrcAndRls);
 
     uint64_t currentTime = utils::CurrentTimeMillis();
     uint64_t endTime = currentTime + PAUSE_CONFIRM_TIMEOUT;
@@ -80,7 +102,7 @@ void UeCmdHandler::handleCmd(NmUeCliCommand &msg)
     while (currentTime < endTime)
     {
         currentTime = utils::CurrentTimeMillis();
-        if (isAllPaused())
+        if (isAllPaused(pauseRrcAndRls))
         {
             isPaused = true;
             break;
@@ -97,7 +119,7 @@ void UeCmdHandler::handleCmd(NmUeCliCommand &msg)
         handleCmdImpl(msg);
     }
 
-    unpauseTasks();
+    unpauseTasks(pauseRrcAndRls);
 }
 
 void UeCmdHandler::handleCmdImpl(NmUeCliCommand &msg)

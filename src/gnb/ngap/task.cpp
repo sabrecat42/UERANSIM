@@ -16,7 +16,8 @@
 namespace nr::gnb
 {
 
-NgapTask::NgapTask(TaskBase *base) : m_base{base}, m_ueNgapIdCounter{}, m_downlinkTeidCounter{}, m_isInitialized{}
+NgapTask::NgapTask(TaskBase *base)
+    : m_base{base}, m_ueNgapIdCounter{}, m_downlinkTeidCounter{}, m_isInitialized{}, m_initialAmfSelectionCursor{}
 {
     m_logger = base->logBase->makeUniqueLogger("ngap");
 }

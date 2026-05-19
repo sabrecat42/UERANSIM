@@ -75,7 +75,7 @@ void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t 
         return;
     }
 
-    createUeContext(ueId, requestedSliceType);
+    createUeContext(ueId, requestedSliceType, sTmsi);
 
     auto *ueCtx = findUeContext(ueId);
     if (ueCtx == nullptr)

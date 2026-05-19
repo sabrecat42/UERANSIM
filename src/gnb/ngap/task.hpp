@@ -10,6 +10,7 @@
 
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include <gnb/nts.hpp>
 #include <gnb/types.hpp>
@@ -55,6 +56,7 @@ class NgapTask : public NtsTask
     int64_t m_ueNgapIdCounter;
     uint32_t m_downlinkTeidCounter;
     bool m_isInitialized;
+    uint64_t m_initialAmfSelectionCursor;
 
     friend class GnbCmdHandler;
 
@@ -71,7 +73,7 @@ class NgapTask : public NtsTask
     /* Utility functions */
     void createAmfContext(const GnbAmfConfig &config);
     NgapAmfContext *findAmfContext(int ctxId);
-    void createUeContext(int ueId, int32_t &requestedSliceType);
+    void createUeContext(int ueId, int32_t &requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
     NgapUeContext *findUeContext(int ctxId);
     NgapUeContext *findUeByRanId(int64_t ranUeNgapId);
     NgapUeContext *findUeByAmfId(int64_t amfUeNgapId);
@@ -118,8 +120,10 @@ class NgapTask : public NtsTask
     void sendContextRelease(int ueId, NgapCause cause);
 
     /* NAS Node Selection */
-    NgapAmfContext *selectAmf(int ueId, int32_t &requestedSliceType);
+    NgapAmfContext *selectAmf(int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
     NgapAmfContext *selectNewAmfForReAllocation(int ueId, int initiatedAmfId, int amfSetId);
+    bool amfSupportsSlice(const NgapAmfContext *amf, int32_t requestedSliceType) const;
+    bool amfMatchesStmsi(const NgapAmfContext *amf, const GutiMobileIdentity &sTmsi) const;
 
     /* Radio resource control */
     void handleRadioLinkFailure(int ueId);

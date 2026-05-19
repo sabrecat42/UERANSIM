@@ -175,11 +175,22 @@ std::string NasMm::generateSUCIProfileA(const std::string &imsi, const OctetStri
 nas::IE5gsMobileIdentity NasMm::getOrGeneratePreferredId()
 {
     if (m_storage->storedGuti->get().type != nas::EIdentityType::NO_IDENTITY)
+    {
+        const auto &guti = m_storage->storedGuti->get();
+        m_logger->debug(
+            "Preferred NAS identity: using stored GUTI/TMSI (mcc=%03d, mnc=%0*d, region=%u, set=%d, pointer=%d, tmsi=%08x)",
+            guti.gutiOrTmsi.plmn.mcc, guti.gutiOrTmsi.plmn.isLongMnc ? 3 : 2, guti.gutiOrTmsi.plmn.mnc,
+            static_cast<unsigned int>(guti.gutiOrTmsi.amfRegionId),
+            guti.gutiOrTmsi.amfSetId, guti.gutiOrTmsi.amfPointer, static_cast<uint32_t>(guti.gutiOrTmsi.tmsi));
         return m_storage->storedGuti->get();
+    }
 
     auto suci = getOrGenerateSuci();
     if (suci.type != nas::EIdentityType::NO_IDENTITY)
     {
+        m_logger->debug("Preferred NAS identity: using SUCI (mcc=%03d, mnc=%0*d, protectionScheme=%u)",
+                        suci.imsi.plmn.mcc, suci.imsi.plmn.isLongMnc ? 3 : 2, suci.imsi.plmn.mnc,
+                        static_cast<unsigned int>(suci.imsi.protectionSchemaId));
         return suci;
     }
     else if (m_base->config->imei.has_value())
@@ -187,6 +198,7 @@ nas::IE5gsMobileIdentity NasMm::getOrGeneratePreferredId()
         nas::IE5gsMobileIdentity res{};
         res.type = nas::EIdentityType::IMEI;
         res.value = *m_base->config->imei;
+        m_logger->debug("Preferred NAS identity: using IMEI");
         return res;
     }
     else if (m_base->config->imeiSv.has_value())
@@ -194,12 +206,14 @@ nas::IE5gsMobileIdentity NasMm::getOrGeneratePreferredId()
         nas::IE5gsMobileIdentity res{};
         res.type = nas::EIdentityType::IMEISV;
         res.value = *m_base->config->imeiSv;
+        m_logger->debug("Preferred NAS identity: using IMEISV");
         return res;
     }
     else
     {
         nas::IE5gsMobileIdentity res{};
         res.type = nas::EIdentityType::NO_IDENTITY;
+        m_logger->warn("Preferred NAS identity: no identity available");
         return res;
     }
 }
