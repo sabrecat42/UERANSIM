@@ -31,6 +31,7 @@ tunNetmask: '255.255.255.0'
 
 # List of gNB IP addresses for Radio Link Simulation
 gnbSearchList:
+  # - 10.0.0.198
   - 127.0.0.1
 
 # UAC Access Identities Configuration
