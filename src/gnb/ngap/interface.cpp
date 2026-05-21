@@ -34,20 +34,49 @@
 namespace nr::gnb
 {
 
-template <typename T>
-static void AssignDefaultAmfConfigs(NgapAmfContext *amf, T *msg)
+struct AmfConfigAssignmentResult
 {
+    bool hasRelativeCapacity{};
+    int64_t oldRelativeCapacity{};
+    int64_t newRelativeCapacity{};
+    bool invalidRelativeCapacity{};
+    bool hasServedGuamiList{};
+};
+
+static bool IsValidRelativeCapacity(int64_t relativeCapacity)
+{
+    return relativeCapacity >= 0 && relativeCapacity <= 255;
+}
+
+template <typename T>
+static AmfConfigAssignmentResult AssignDefaultAmfConfigs(NgapAmfContext *amf, T *msg)
+{
+    AmfConfigAssignmentResult result{};
+    result.oldRelativeCapacity = amf->relativeCapacity;
+
+    auto *relativeCapacityIe = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity);
+    if (relativeCapacityIe)
+    {
+        result.hasRelativeCapacity = true;
+        result.newRelativeCapacity = relativeCapacityIe->RelativeAMFCapacity;
+        if (!IsValidRelativeCapacity(result.newRelativeCapacity))
+        {
+            result.invalidRelativeCapacity = true;
+            return result;
+        }
+    }
+
     auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMFName);
     if (ie)
         amf->amfName = asn::GetPrintableString(ie->AMFName);
 
-    ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_RelativeAMFCapacity);
-    if (ie)
-        amf->relativeCapacity = ie->RelativeAMFCapacity;
+    if (relativeCapacityIe)
+        amf->relativeCapacity = result.newRelativeCapacity;
 
     ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_ServedGUAMIList);
     if (ie)
     {
+        result.hasServedGuamiList = true;
         utils::ClearAndDelete(amf->servedGuamiList);
 
         asn::ForeachItem(ie->ServedGUAMIList, [amf](ASN_NGAP_ServedGUAMIItem &item) {
@@ -73,6 +102,8 @@ static void AssignDefaultAmfConfigs(NgapAmfContext *amf, T *msg)
             amf->plmnSupportList.push_back(plmnSupport);
         });
     }
+
+    return result;
 }
 
 void NgapTask::handleAssociationSetup(int amfId, int ascId, int inCount, int outCount)
@@ -185,7 +216,24 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
     if (amf == nullptr)
         return;
 
-    AssignDefaultAmfConfigs(amf, msg);
+    auto assignment = AssignDefaultAmfConfigs(amf, msg);
+    if (assignment.invalidRelativeCapacity)
+    {
+        m_logger->err("NG Setup Response includes invalid Relative AMF Capacity[%lld] from AMF[%d]",
+                      static_cast<long long>(assignment.newRelativeCapacity), amfId);
+        sendErrorIndication(amfId, NgapCause::Protocol_semantic_error);
+        return;
+    }
+
+    if (assignment.hasRelativeCapacity)
+    {
+        m_logger->debug("AMF[%d] Relative AMF Capacity learned from NG Setup Response: %lld -> %lld", amfId,
+                        static_cast<long long>(assignment.oldRelativeCapacity),
+                        static_cast<long long>(assignment.newRelativeCapacity));
+    }
+
+    if (assignment.hasRelativeCapacity || assignment.hasServedGuamiList)
+        resetAmfSelectionState();
 
     amf->state = EAmfState::CONNECTED;
     m_logger->info("NG Setup procedure is successful");
@@ -261,6 +309,17 @@ void NgapTask::receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfiguratio
     if (amf == nullptr)
         return;
 
+    auto sendFailure = [this, amfId](NgapCause cause) {
+        auto *ieCause = asn::New<ASN_NGAP_AMFConfigurationUpdateFailureIEs>();
+        ieCause->id = ASN_NGAP_ProtocolIE_ID_id_Cause;
+        ieCause->criticality = ASN_NGAP_Criticality_ignore;
+        ieCause->value.present = ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_Cause;
+        ngap_utils::ToCauseAsn_Ref(cause, ieCause->value.choice.Cause);
+
+        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateFailure>({ieCause});
+        sendNgapNonUe(amfId, pdu);
+    };
+
     bool tnlModified = false;
 
     auto *ie = asn::ngap::GetProtocolIe(msg, ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationToAddList);
@@ -279,26 +338,30 @@ void NgapTask::receiveAmfConfigurationUpdate(int amfId, ASN_NGAP_AMFConfiguratio
     if (tnlModified)
     {
         m_logger->err("TNL modification is not supported, rejecting AMF configuration update");
-
-        auto *ieCause = asn::New<ASN_NGAP_AMFConfigurationUpdateFailureIEs>();
-        ieCause->id = ASN_NGAP_ProtocolIE_ID_id_Cause;
-        ieCause->criticality = ASN_NGAP_Criticality_ignore;
-        ieCause->value.present = ASN_NGAP_AMFConfigurationUpdateFailureIEs__value_PR_Cause;
-        ngap_utils::ToCauseAsn_Ref(NgapCause::Transport_unspecified, ieCause->value.choice.Cause);
-
-        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateFailure>({ieCause});
-        sendNgapNonUe(amfId, pdu);
+        sendFailure(NgapCause::Transport_unspecified);
     }
     else
     {
-        AssignDefaultAmfConfigs(amf, msg);
+        auto assignment = AssignDefaultAmfConfigs(amf, msg);
+        if (assignment.invalidRelativeCapacity)
+        {
+            m_logger->err("AMF configuration update includes invalid Relative AMF Capacity[%lld] from AMF[%d]",
+                          static_cast<long long>(assignment.newRelativeCapacity), amfId);
+            sendFailure(NgapCause::Protocol_semantic_error);
+            return;
+        }
 
-        auto *ieList = asn::New<ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs>();
-        ieList->id = ASN_NGAP_ProtocolIE_ID_id_AMF_TNLAssociationSetupList;
-        ieList->criticality = ASN_NGAP_Criticality_ignore;
-        ieList->value.present = ASN_NGAP_AMFConfigurationUpdateAcknowledgeIEs__value_PR_AMF_TNLAssociationSetupList;
+        if (assignment.hasRelativeCapacity)
+        {
+            m_logger->info("AMF[%d] Relative AMF Capacity updated: %lld -> %lld", amfId,
+                           static_cast<long long>(assignment.oldRelativeCapacity),
+                           static_cast<long long>(assignment.newRelativeCapacity));
+        }
 
-        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateAcknowledge>({ieList});
+        if (assignment.hasRelativeCapacity || assignment.hasServedGuamiList)
+            resetAmfSelectionState();
+
+        auto *pdu = asn::ngap::NewMessagePdu<ASN_NGAP_AMFConfigurationUpdateAcknowledge>({});
         sendNgapNonUe(amfId, pdu);
     }
 }

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <functional>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -53,6 +55,37 @@ class NgapTask : public NtsTask
 
     std::unordered_map<int, NgapAmfContext *> m_amfCtx;
     std::unordered_map<int, NgapUeContext *> m_ueCtx;
+
+    struct AmfSetKey
+    {
+        Plmn plmn{};
+        int amfRegionId{};
+        int amfSetId{};
+
+        bool operator==(const AmfSetKey &other) const
+        {
+            return plmn == other.plmn && amfRegionId == other.amfRegionId && amfSetId == other.amfSetId;
+        }
+    };
+
+    struct AmfSetKeyHasher
+    {
+        size_t operator()(const AmfSetKey &key) const
+        {
+            size_t seed = 0;
+            auto combine = [&seed](auto value) {
+                seed ^= std::hash<decltype(value)>{}(value) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+            };
+            combine(key.plmn.mcc);
+            combine(key.plmn.mnc);
+            combine(key.plmn.isLongMnc);
+            combine(key.amfRegionId);
+            combine(key.amfSetId);
+            return seed;
+        }
+    };
+
+    std::unordered_map<AmfSetKey, std::unordered_map<int, int64_t>, AmfSetKeyHasher> m_amfSetSelectionCurrent;
     int64_t m_ueNgapIdCounter;
     uint32_t m_downlinkTeidCounter;
     bool m_isInitialized;
@@ -122,6 +155,12 @@ class NgapTask : public NtsTask
     /* NAS Node Selection */
     NgapAmfContext *selectAmf(int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
     NgapAmfContext *selectNewAmfForReAllocation(int ueId, int initiatedAmfId, int amfSetId);
+    NgapAmfContext *selectAmfByRoundRobin(const std::vector<NgapAmfContext *> &candidates);
+    NgapAmfContext *selectAmfByRelativeCapacity(const std::vector<NgapAmfContext *> &candidates,
+                                                const AmfSetKey &amfSet);
+    std::optional<AmfSetKey> findSharedAmfSet(const std::vector<NgapAmfContext *> &candidates) const;
+    bool amfServesSet(const NgapAmfContext *amf, const AmfSetKey &amfSet) const;
+    void resetAmfSelectionState();
     bool amfSupportsSlice(const NgapAmfContext *amf, int32_t requestedSliceType) const;
     bool amfMatchesStmsi(const NgapAmfContext *amf, const GutiMobileIdentity &sTmsi) const;
 
