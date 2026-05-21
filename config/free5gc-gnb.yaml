@@ -17,6 +17,8 @@ gtpIp: 10.112.4.92    # gNB's local IP address for N3 Interface (Usually same wi
 amfConfigs:
   - address: 10.0.3.87
     port: 31412
+  # - address: 10.0.3.87
+  #   port: 31413
 
 # List of supported S-NSSAIs by this gNB
 slices:
