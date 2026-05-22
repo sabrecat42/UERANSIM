@@ -34,6 +34,7 @@ class SctpTask;
 enum class EAmfState
 {
     NOT_CONNECTED = 0,
+    CONNECTING,
     WAITING_NG_SETUP,
     CONNECTED
 };

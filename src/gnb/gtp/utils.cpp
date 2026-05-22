@@ -19,7 +19,11 @@ PduSessionTree::PduSessionTree() : mapByDownTeid{}, mapByUeId{}
 
 void PduSessionTree::insert(uint64_t session, uint32_t downTeid)
 {
+    int ueId = GetUeId(session);
+    int psi = GetPsi(session);
+
     mapByDownTeid[downTeid] = session;
+    mapByUeId[ueId][psi] = session;
 }
 
 uint64_t PduSessionTree::findByDownTeid(uint32_t teid)

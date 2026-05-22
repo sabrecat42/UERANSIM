@@ -17,6 +17,9 @@ namespace nr::gnb
 
 bool NgapTask::amfSupportsSlice(const NgapAmfContext *amf, int32_t requestedSliceType) const
 {
+    if (requestedSliceType < 0)
+        return true;
+
     for (const auto &plmnSupport : amf->plmnSupportList)
     {
         for (const auto &singleSlice : plmnSupport->sliceSupportList.slices)
@@ -32,11 +35,18 @@ bool NgapTask::amfSupportsSlice(const NgapAmfContext *amf, int32_t requestedSlic
 
 bool NgapTask::amfMatchesStmsi(const NgapAmfContext *amf, const GutiMobileIdentity &sTmsi) const
 {
+    const bool hasFullGuami = sTmsi.plmn.hasValue();
+
     for (const auto &servedGuami : amf->servedGuamiList)
     {
         const auto &guami = servedGuami->guami;
-        if (guami.plmn == sTmsi.plmn && guami.amfRegionId == sTmsi.amfRegionId && guami.amfSetId == sTmsi.amfSetId &&
-            guami.amfPointer == sTmsi.amfPointer)
+        if (guami.amfSetId != sTmsi.amfSetId || guami.amfPointer != sTmsi.amfPointer)
+            continue;
+
+        if (!hasFullGuami)
+            return true;
+
+        if (guami.plmn == sTmsi.plmn && guami.amfRegionId == sTmsi.amfRegionId)
             return true;
     }
 
@@ -226,8 +236,8 @@ NgapAmfContext *NgapTask::selectAmf(int32_t requestedSliceType, const std::optio
             }
         }
 
-        m_logger->warn("AMF selection: no GUAMI match for 5G-S-TMSI, falling back to ctx[%d]", candidates.front()->ctxId);
-        return candidates.front();
+        m_logger->warn("AMF selection: no connected AMF matches 5G-S-TMSI set/pointer");
+        return nullptr;
     }
 
     auto sharedAmfSet = findSharedAmfSet(candidates);

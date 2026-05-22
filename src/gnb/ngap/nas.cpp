@@ -30,6 +30,7 @@ namespace nr::gnb
 int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu) {
     nas::RegistrationRequest *regRequest = nullptr;
     int32_t requestedSliceType = -1;
+    bool modifiedNasPdu = false;
     const uint8_t *m_data = nasPdu.data();
     size_t m_dataLength = nasPdu.length(); 
     OctetView octetView(m_data, m_dataLength);
@@ -43,7 +44,7 @@ int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu) {
             if (plainMmMessage)
             {
                 regRequest = dynamic_cast<nas::RegistrationRequest *>(plainMmMessage);
-                if (regRequest)
+                if (regRequest && regRequest->requestedNSSAI.has_value())
                 {
                     auto sz = regRequest->requestedNSSAI->sNssais.size();
                     if (sz > 0) {
@@ -54,11 +55,17 @@ int32_t extractSliceInfoAndModifyPdu(OctetString &nasPdu) {
         }
     }
     if (regRequest && regRequest->requestedNSSAI) 
+    {
         regRequest->requestedNSSAI = std::nullopt;  
+        modifiedNasPdu = true;
+    }
 
-    OctetString modifiedNasPdu;
-    nas::EncodeNasMessage(*nasMessage, modifiedNasPdu);
-    nasPdu = std::move(modifiedNasPdu);
+    if (modifiedNasPdu)
+    {
+        OctetString modifiedNasPduData;
+        nas::EncodeNasMessage(*nasMessage, modifiedNasPduData);
+        nasPdu = std::move(modifiedNasPduData);
+    }
     return requestedSliceType;
 }
 
@@ -75,11 +82,15 @@ void NgapTask::handleInitialNasTransport(int ueId, OctetString &nasPdu, int64_t 
         return;
     }
 
-    createUeContext(ueId, requestedSliceType, sTmsi);
-
-    auto *ueCtx = findUeContext(ueId);
+    auto *ueCtx = createUeContext(ueId, requestedSliceType, sTmsi);
     if (ueCtx == nullptr)
+    {
+        auto w = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+        w->ueId = ueId;
+        m_base->rrcTask->push(std::move(w));
         return;
+    }
+
     auto *amfCtx = findAmfContext(ueCtx->associatedAmfId);
     if (amfCtx == nullptr)
         return;

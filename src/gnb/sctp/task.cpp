@@ -41,6 +41,16 @@ static int MOCK_INDEX = -1;
 namespace nr::gnb
 {
 
+static void NotifyConnectionFailure(NtsTask *associatedTask, int clientId)
+{
+    if (associatedTask == nullptr)
+        return;
+
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_FAILURE);
+    msg->clientId = clientId;
+    associatedTask->push(std::move(msg));
+}
+
 class SctpHandler : public sctp::ISctpHandler
 {
   private:
@@ -193,9 +203,32 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
                                                  const std::string &remoteAddress, uint16_t remotePort,
                                                  sctp::PayloadProtocolId ppid, NtsTask *associatedTask)
 {
+    auto existing = m_clients.find(clientId);
+    if (existing != m_clients.end())
+    {
+        if (existing->second != nullptr)
+        {
+            m_logger->warn("SCTP client entry already exists for id: %d", clientId);
+            return;
+        }
+
+        m_clients.erase(existing);
+    }
+
     m_logger->info("Trying to establish SCTP connection... (%s:%d)", remoteAddress.c_str(), remotePort);
 
-    auto *client = new sctp::SctpClient(ppid, localAddress);
+    sctp::SctpClient *client = nullptr;
+
+    try
+    {
+        client = new sctp::SctpClient(ppid, localAddress);
+    }
+    catch (const sctp::SctpError &exc)
+    {
+        m_logger->err("SCTP socket creation failed. %s", exc.what());
+        NotifyConnectionFailure(associatedTask, clientId);
+        return;
+    }
 
     try
     {
@@ -205,6 +238,7 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
     {
         m_logger->err("Binding to %s:%d failed. %s", localAddress.c_str(), localPort, exc.what());
         delete client;
+        NotifyConnectionFailure(associatedTask, clientId);
         return;
     }
 
@@ -216,6 +250,7 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
     {
         m_logger->err("Connecting to %s:%d failed. %s", remoteAddress.c_str(), remotePort, exc.what());
         delete client;
+        NotifyConnectionFailure(associatedTask, clientId);
         return;
     }
 
@@ -300,14 +335,18 @@ void SctpTask::receiveUnhandledNotification(int clientId)
 
 void SctpTask::receiveConnectionClose(int clientId)
 {
-    ClientEntry *entry = m_clients[clientId];
+    auto it = m_clients.find(clientId);
+    ClientEntry *entry = it == m_clients.end() ? nullptr : it->second;
     if (entry == nullptr)
     {
         m_logger->warn("Client entry not found for id: %d", clientId);
+        if (it != m_clients.end())
+            m_clients.erase(it);
         return;
     }
 
     DeleteClientEntry(entry);
+    m_clients.erase(it);
 }
 
 void SctpTask::receiveSendMessage(int clientId, uint16_t stream, UniqueBuffer &&buffer)

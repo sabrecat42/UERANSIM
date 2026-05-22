@@ -12,6 +12,7 @@
 #include <algorithm>
 
 #include <gnb/app/task.hpp>
+#include <gnb/gtp/task.hpp>
 #include <gnb/rrc/task.hpp>
 #include <gnb/sctp/task.hpp>
 
@@ -119,6 +120,55 @@ void NgapTask::handleAssociationSetup(int amfId, int ascId, int inCount, int out
     }
 }
 
+void NgapTask::handleConnectionFailure(int amfId)
+{
+    auto *amf = findAmfContext(amfId);
+    if (amf == nullptr)
+        return;
+
+    if (amf->state == EAmfState::CONNECTED || amf->state == EAmfState::WAITING_NG_SETUP)
+    {
+        m_logger->debug("Ignoring SCTP connection failure for AMF[%d] in state[%s]", amfId,
+                        ToJson(amf->state).str().c_str());
+        return;
+    }
+
+    m_logger->warn("SCTP connection attempt failed for AMF[%d], scheduling retry", amfId);
+    amf->state = EAmfState::NOT_CONNECTED;
+    amf->association = {};
+    amf->nextStream = 0;
+    resetAmfSelectionState();
+}
+
+void NgapTask::releaseUesForUnavailableAmf(int amfId)
+{
+    std::vector<int> ueIds{};
+
+    for (auto &ue : m_ueCtx)
+    {
+        if (ue.second->associatedAmfId == amfId)
+            ueIds.push_back(ue.first);
+    }
+
+    if (ueIds.empty())
+        return;
+
+    m_logger->warn("Releasing %zu UE context(s) associated with unavailable AMF[%d]", ueIds.size(), amfId);
+
+    for (auto ueId : ueIds)
+    {
+        auto w1 = std::make_unique<NmGnbNgapToRrc>(NmGnbNgapToRrc::AN_RELEASE);
+        w1->ueId = ueId;
+        m_base->rrcTask->push(std::move(w1));
+
+        auto w2 = std::make_unique<NmGnbNgapToGtp>(NmGnbNgapToGtp::UE_CONTEXT_RELEASE);
+        w2->ueId = ueId;
+        m_base->gtpTask->push(std::move(w2));
+
+        deleteUeContext(ueId);
+    }
+}
+
 void NgapTask::handleAssociationShutdown(int amfId)
 {
     auto *amf = findAmfContext(amfId);
@@ -126,15 +176,17 @@ void NgapTask::handleAssociationShutdown(int amfId)
         return;
 
     m_logger->err("Association terminated for AMF[%d]", amfId);
-    m_logger->debug("Removing AMF context[%d]", amfId);
+    m_logger->debug("Marking AMF context[%d] unavailable", amfId);
 
+    releaseUesForUnavailableAmf(amfId);
     amf->state = EAmfState::NOT_CONNECTED;
+    amf->association = {};
+    amf->nextStream = 0;
+    resetAmfSelectionState();
 
     auto w = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_CLOSE);
     w->clientId = amfId;
     m_base->sctpTask->push(std::move(w));
-
-    deleteAmfContext(amfId);
 }
 
 void NgapTask::sendNgSetupRequest(int amfId)

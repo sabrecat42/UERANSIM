@@ -16,6 +16,9 @@
 namespace nr::gnb
 {
 
+static constexpr int TIMER_ID_AMF_RECONNECT = 1;
+static constexpr int TIMER_PERIOD_AMF_RECONNECT = 5000;
+
 NgapTask::NgapTask(TaskBase *base)
     : m_base{base}, m_ueNgapIdCounter{}, m_downlinkTeidCounter{}, m_isInitialized{}, m_initialAmfSelectionCursor{}
 {
@@ -29,18 +32,7 @@ void NgapTask::onStart()
     if (m_amfCtx.empty())
         m_logger->warn("No AMF configuration is provided");
 
-    for (auto &amfCtx : m_amfCtx)
-    {
-        auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_REQUEST);
-        msg->clientId = amfCtx.second->ctxId;
-        msg->localAddress = m_base->config->ngapIp;
-        msg->localPort = 0;
-        msg->remoteAddress = amfCtx.second->address;
-        msg->remotePort = amfCtx.second->port;
-        msg->ppid = sctp::PayloadProtocolId::NGAP;
-        msg->associatedTask = this;
-        m_base->sctpTask->push(std::move(msg));
-    }
+    retryAmfConnections();
 }
 
 void NgapTask::onLoop()
@@ -74,6 +66,9 @@ void NgapTask::onLoop()
         auto &w = dynamic_cast<NmGnbSctp &>(*msg);
         switch (w.present)
         {
+        case NmGnbSctp::CONNECTION_FAILURE:
+            handleConnectionFailure(w.clientId);
+            break;
         case NmGnbSctp::ASSOCIATION_SETUP:
             handleAssociationSetup(w.clientId, w.associationId, w.inStreams, w.outStreams);
             break;
@@ -87,6 +82,12 @@ void NgapTask::onLoop()
             m_logger->unhandledNts(*msg);
             break;
         }
+        break;
+    }
+    case NtsMessageType::TIMER_EXPIRED: {
+        auto &w = dynamic_cast<NmTimerExpired &>(*msg);
+        if (w.timerId == TIMER_ID_AMF_RECONNECT)
+            retryAmfConnections();
         break;
     }
     default: {
@@ -104,6 +105,33 @@ void NgapTask::onQuit()
         delete i.second;
     m_ueCtx.clear();
     m_amfCtx.clear();
+}
+
+void NgapTask::requestAmfConnection(NgapAmfContext *amf)
+{
+    if (amf == nullptr || amf->state != EAmfState::NOT_CONNECTED)
+        return;
+
+    amf->state = EAmfState::CONNECTING;
+
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_REQUEST);
+    msg->clientId = amf->ctxId;
+    msg->localAddress = m_base->config->ngapIp;
+    msg->localPort = 0;
+    msg->remoteAddress = amf->address;
+    msg->remotePort = amf->port;
+    msg->ppid = sctp::PayloadProtocolId::NGAP;
+    msg->associatedTask = this;
+    m_base->sctpTask->push(std::move(msg));
+}
+
+void NgapTask::retryAmfConnections()
+{
+    for (auto &amfCtx : m_amfCtx)
+        requestAmfConnection(amfCtx.second);
+
+    if (!m_amfCtx.empty())
+        setTimer(TIMER_ID_AMF_RECONNECT, TIMER_PERIOD_AMF_RECONNECT);
 }
 
 } // namespace nr::gnb

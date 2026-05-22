@@ -57,6 +57,8 @@ Json ToJson(const EAmfState &v)
     {
     case EAmfState::NOT_CONNECTED:
         return "NOT_CONNECTED";
+    case EAmfState::CONNECTING:
+        return "CONNECTING";
     case EAmfState::WAITING_NG_SETUP:
         return "WAITING_NG_SETUP";
     case EAmfState::CONNECTED:

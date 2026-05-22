@@ -33,24 +33,26 @@ void NgapTask::createAmfContext(const GnbAmfConfig &conf)
     m_amfCtx[ctx->ctxId] = ctx;
 }
 
-void NgapTask::createUeContext(int ueId, int32_t &requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi)
+NgapUeContext *NgapTask::createUeContext(int ueId, int32_t requestedSliceType,
+                                         const std::optional<GutiMobileIdentity> &sTmsi)
 {
+    auto *amf = selectAmf(requestedSliceType, sTmsi);
+    if (amf == nullptr)
+    {
+        m_logger->err("AMF selection for UE[%d] failed. Could not find a suitable AMF.", ueId);
+        return nullptr;
+    }
+
     auto *ctx = new NgapUeContext(ueId);
     ctx->amfUeNgapId = -1;
     ctx->ranUeNgapId = ++m_ueNgapIdCounter;
+    ctx->associatedAmfId = amf->ctxId;
 
     m_ueCtx[ctx->ctxId] = ctx;
 
-    // Perform AMF selection
-    auto *amf = selectAmf(requestedSliceType, sTmsi);
-    if (amf == nullptr)
-        m_logger->err("AMF selection for UE[%d] failed. Could not find a suitable AMF.", ueId);
-    else
-    {
-        ctx->associatedAmfId = amf->ctxId;
-        m_logger->debug("UE[%d] context created with AMF ctx[%d] (sTmsiPresent=%s, requestedSst=%d)", ueId, amf->ctxId,
-                        sTmsi.has_value() ? "true" : "false", requestedSliceType);
-    }
+    m_logger->debug("UE[%d] context created with AMF ctx[%d] (sTmsiPresent=%s, requestedSst=%d)", ueId, amf->ctxId,
+                    sTmsi.has_value() ? "true" : "false", requestedSliceType);
+    return ctx;
 }
 
 NgapUeContext *NgapTask::findUeContext(int ctxId)

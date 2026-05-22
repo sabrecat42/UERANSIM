@@ -315,6 +315,9 @@ void NgapTask::handleSctpMessage(int amfId, uint16_t stream, const UniqueBuffer 
         case ASN_NGAP_InitiatingMessage__value_PR_AMFConfigurationUpdate:
             receiveAmfConfigurationUpdate(amf->ctxId, &value.choice.AMFConfigurationUpdate);
             break;
+        case ASN_NGAP_InitiatingMessage__value_PR_AMFStatusIndication:
+            m_logger->debug("AMF Status Indication received from AMF[%d]", amf->ctxId);
+            break;
         case ASN_NGAP_InitiatingMessage__value_PR_OverloadStart:
             receiveOverloadStart(amf->ctxId, &value.choice.OverloadStart);
             break;

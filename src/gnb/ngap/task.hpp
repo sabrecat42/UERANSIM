@@ -106,7 +106,7 @@ class NgapTask : public NtsTask
     /* Utility functions */
     void createAmfContext(const GnbAmfConfig &config);
     NgapAmfContext *findAmfContext(int ctxId);
-    void createUeContext(int ueId, int32_t &requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
+    NgapUeContext *createUeContext(int ueId, int32_t requestedSliceType, const std::optional<GutiMobileIdentity> &sTmsi);
     NgapUeContext *findUeContext(int ctxId);
     NgapUeContext *findUeByRanId(int64_t ranUeNgapId);
     NgapUeContext *findUeByAmfId(int64_t amfUeNgapId);
@@ -115,8 +115,12 @@ class NgapTask : public NtsTask
     void deleteAmfContext(int amfId);
 
     /* Interface management */
+    void requestAmfConnection(NgapAmfContext *amf);
+    void retryAmfConnections();
+    void handleConnectionFailure(int amfId);
     void handleAssociationSetup(int amfId, int ascId, int inCount, int outCount);
     void handleAssociationShutdown(int amfId);
+    void releaseUesForUnavailableAmf(int amfId);
     void sendNgSetupRequest(int amfId);
     void sendErrorIndication(int amfId, NgapCause cause = NgapCause::Protocol_unspecified, int ueId = 0);
     void receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg);
