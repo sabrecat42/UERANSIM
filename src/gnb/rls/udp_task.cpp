@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstring>
 #include <set>
+#include <vector>
 
 #include <gnb/nts.hpp>
 #include <utils/common.hpp>
@@ -104,29 +105,39 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
             return;
         }
 
-        if (m_stiToUe.count(msg->sti))
+        int newUeId = 0;
         {
-            int ueId = m_stiToUe[msg->sti];
-            m_ueMap[ueId].address = addr;
-            m_ueMap[ueId].lastSeen = utils::CurrentTimeMillis();
-        }
-        else
-        {
-            if (m_ueMap.size() >= MAX_UE_COUNT)
+            std::lock_guard<std::mutex> lock{m_ueMapMutex};
+            auto ueIdIt = m_stiToUe.find(msg->sti);
+            if (ueIdIt != m_stiToUe.end())
             {
-                m_logger->warn("Max UE count reached, rejecting new UE");
-                return;
+                auto &ue = m_ueMap[ueIdIt->second];
+                ue.address = addr;
+                ue.lastSeen = utils::CurrentTimeMillis();
             }
+            else
+            {
+                if (m_ueMap.size() >= MAX_UE_COUNT)
+                {
+                    m_logger->warn("Max UE count reached, rejecting new UE");
+                    return;
+                }
 
-            int ueId = ++m_newIdCounter;
+                int ueId = ++m_newIdCounter;
 
-            m_stiToUe[msg->sti] = ueId;
-            m_ueMap[ueId].sti = msg->sti;
-            m_ueMap[ueId].address = addr;
-            m_ueMap[ueId].lastSeen = utils::CurrentTimeMillis();
+                m_stiToUe[msg->sti] = ueId;
+                m_ueMap[ueId].sti = msg->sti;
+                m_ueMap[ueId].address = addr;
+                m_ueMap[ueId].lastSeen = utils::CurrentTimeMillis();
 
+                newUeId = ueId;
+            }
+        }
+
+        if (newUeId != 0)
+        {
             auto w = std::make_unique<NmGnbRlsToRls>(NmGnbRlsToRls::SIGNAL_DETECTED);
-            w->ueId = ueId;
+            w->ueId = newUeId;
             m_ctlTask->push(std::move(w));
         }
 
@@ -137,14 +148,20 @@ void RlsUdpTask::receiveRlsPdu(const InetAddress &addr, std::unique_ptr<rls::Rls
         return;
     }
 
-    if (!m_stiToUe.count(msg->sti))
+    int ueId;
     {
-        // if no HB received yet, and the message is not HB, then ignore the message
-        return;
+        std::lock_guard<std::mutex> lock{m_ueMapMutex};
+        auto ueIdIt = m_stiToUe.find(msg->sti);
+        if (ueIdIt == m_stiToUe.end())
+        {
+            // if no HB received yet, and the message is not HB, then ignore the message
+            return;
+        }
+        ueId = ueIdIt->second;
     }
 
     auto w = std::make_unique<NmGnbRlsToRls>(NmGnbRlsToRls::RECEIVE_RLS_MESSAGE);
-    w->ueId = m_stiToUe[msg->sti];
+    w->ueId = ueId;
     w->msg = std::move(msg);
     m_ctlTask->push(std::move(w));
 }
@@ -162,20 +179,23 @@ void RlsUdpTask::heartbeatCycle(int64_t time)
     std::set<int> lostUeId{};
     std::set<uint64_t> lostSti{};
 
-    for (auto &item : m_ueMap)
     {
-        if (time - item.second.lastSeen > HEARTBEAT_THRESHOLD)
+        std::lock_guard<std::mutex> lock{m_ueMapMutex};
+        for (auto &item : m_ueMap)
         {
-            lostUeId.insert(item.first);
-            lostSti.insert(item.second.sti);
+            if (time - item.second.lastSeen > HEARTBEAT_THRESHOLD)
+            {
+                lostUeId.insert(item.first);
+                lostSti.insert(item.second.sti);
+            }
         }
+
+        for (uint64_t sti : lostSti)
+            m_stiToUe.erase(sti);
+
+        for (int ueId : lostUeId)
+            m_ueMap.erase(ueId);
     }
-
-    for (uint64_t sti : lostSti)
-        m_stiToUe.erase(sti);
-
-    for (int ueId : lostUeId)
-        m_ueMap.erase(ueId);
 
     for (int ueId : lostUeId)
     {
@@ -194,18 +214,34 @@ void RlsUdpTask::send(int ueId, const rls::RlsMessage &msg)
 {
     if (ueId == 0)
     {
-        for (auto &ue : m_ueMap)
-            send(ue.first, msg);
+        std::vector<InetAddress> addresses;
+        {
+            std::lock_guard<std::mutex> lock{m_ueMapMutex};
+            addresses.reserve(m_ueMap.size());
+            for (auto &ue : m_ueMap)
+                addresses.push_back(ue.second.address);
+        }
+
+        for (auto &address : addresses)
+            sendRlsPdu(address, msg);
         return;
     }
 
-    if (!m_ueMap.count(ueId))
     {
-        // ignore the message
-        return;
-    }
+        InetAddress address;
+        {
+            std::lock_guard<std::mutex> lock{m_ueMapMutex};
+            auto ueIt = m_ueMap.find(ueId);
+            if (ueIt == m_ueMap.end())
+            {
+                // ignore the message
+                return;
+            }
+            address = ueIt->second.address;
+        }
 
-    sendRlsPdu(m_ueMap[ueId].address, msg);
+        sendRlsPdu(address, msg);
+    }
 }
 
 } // namespace nr::gnb
