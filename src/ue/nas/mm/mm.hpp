@@ -59,6 +59,8 @@ class NasMm
     EServiceReqCause m_lastServiceReqCause{};
     // Registration attempt counter
     int m_regCounter{};
+    // Number of Initial Registration Request transmissions emitted by this UE process.
+    int m_initialRegistrationTransmissions{};
     // Service request attempt counter
     int m_serCounter{};
     // Indicates registered for emergency services (Only meaningful in RM-REGISTERED state, or implies the last one)

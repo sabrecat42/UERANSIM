@@ -54,6 +54,15 @@ EProcRc NasMm::sendInitialRegistration(EInitialRegCause regCause)
         return EProcRc::STAY;
     }
 
+    int maxTransmissions = m_base->config->maxInitialRegistrationTransmissions;
+    if (maxTransmissions > 0 && m_initialRegistrationTransmissions >= maxTransmissions)
+    {
+        m_logger->warn("initial_registration_attempt_limit_reached maxInitialRegistrationTransmissions=%d cause=%s",
+                       maxTransmissions, ToJson(regCause).str().c_str());
+        return EProcRc::CANCEL;
+    }
+    m_initialRegistrationTransmissions++;
+
     m_logger->debug("Sending %s",
                     nas::utils::EnumToString(isEmergencyReg ? nas::ERegistrationType::EMERGENCY_REGISTRATION
                                                             : nas::ERegistrationType::INITIAL_REGISTRATION));

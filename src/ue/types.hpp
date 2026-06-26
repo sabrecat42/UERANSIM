@@ -132,6 +132,9 @@ struct UeConfig
     /* Assigned by program */
     bool configureRouting{};
     bool prefixLogger{};
+    int maxInitialRegistrationTransmissions{};
+    int maxPduEstablishmentTransmissions{};
+    bool recoveryRegistrationEnabled{true};
 
     [[nodiscard]] std::string getNodeName() const
     {

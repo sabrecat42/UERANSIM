@@ -7,6 +7,7 @@
 //
 
 #include <chrono>
+#include <climits>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
@@ -39,6 +40,9 @@ static struct Options
     std::string imsi{};
     int count{};
     int tempo{};
+    int maxInitialRegistrationTransmissions{};
+    int maxPduEstablishmentTransmissions{};
+    bool disableRecoveryRegistration{};
 } g_options{};
 
 struct NwUeControllerCmd : NtsMessage
@@ -147,6 +151,18 @@ static nr::ue::UeConfig *ReadConfigYaml()
 
     // If we have multiple UEs in the same process, then log names should be separated.
     result->prefixLogger = g_options.count > 1;
+    result->maxInitialRegistrationTransmissions = g_options.maxInitialRegistrationTransmissions;
+    result->maxPduEstablishmentTransmissions = g_options.maxPduEstablishmentTransmissions;
+    result->recoveryRegistrationEnabled = !g_options.disableRecoveryRegistration;
+
+    if (yaml::HasField(config, "maxInitialRegistrationTransmissions"))
+        result->maxInitialRegistrationTransmissions =
+            yaml::GetInt32(config, "maxInitialRegistrationTransmissions", 0, INT32_MAX);
+    if (yaml::HasField(config, "maxPduEstablishmentTransmissions"))
+        result->maxPduEstablishmentTransmissions =
+            yaml::GetInt32(config, "maxPduEstablishmentTransmissions", 0, INT32_MAX);
+    if (yaml::HasField(config, "disableRecoveryRegistration"))
+        result->recoveryRegistrationEnabled = !yaml::GetBool(config, "disableRecoveryRegistration");
 
     if (yaml::HasField(config, "supi"))
         result->supi = Supi::Parse(yaml::GetString(config, "supi"));
@@ -266,6 +282,21 @@ static void ReadOptions(int argc, char **argv)
                                       std::nullopt};
     opt::OptionItem itemDisableRouting = {'r', "no-routing-config",
                                           "Do not auto configure routing for UE TUN interface", std::nullopt};
+    opt::OptionItem itemMaxInitialRegistrationTransmissions = {
+        std::nullopt,
+        "max-initial-registration-transmissions",
+        "Maximum Initial Registration Request transmissions per UE. 0 keeps default UERANSIM behavior.",
+        "count"};
+    opt::OptionItem itemMaxPduEstablishmentTransmissions = {
+        std::nullopt,
+        "max-pdu-establishment-transmissions",
+        "Maximum PDU Session Establishment Request transmissions per UE. 0 keeps default UERANSIM behavior.",
+        "count"};
+    opt::OptionItem itemDisableRecoveryRegistration = {
+        std::nullopt,
+        "disable-recovery-registration",
+        "Suppress post-start registration recovery triggers after the first Initial Registration transmission.",
+        std::nullopt};
 
     desc.items.push_back(itemConfigFile);
     desc.items.push_back(itemImsi);
@@ -273,6 +304,9 @@ static void ReadOptions(int argc, char **argv)
     desc.items.push_back(itemTempo);
     desc.items.push_back(itemDisableCmd);
     desc.items.push_back(itemDisableRouting);
+    desc.items.push_back(itemMaxInitialRegistrationTransmissions);
+    desc.items.push_back(itemMaxPduEstablishmentTransmissions);
+    desc.items.push_back(itemDisableRecoveryRegistration);
 
     opt::OptionsResult opt{argc, argv, desc, false, nullptr};
 
@@ -295,6 +329,31 @@ static void ReadOptions(int argc, char **argv)
         g_options.tempo = utils::ParseInt(opt.getOption(itemTempo));
     else
         g_options.tempo = 0;
+
+    if (opt.hasFlag(itemMaxInitialRegistrationTransmissions))
+    {
+        g_options.maxInitialRegistrationTransmissions =
+            utils::ParseInt(opt.getOption(itemMaxInitialRegistrationTransmissions));
+        if (g_options.maxInitialRegistrationTransmissions < 0)
+            throw std::runtime_error("Invalid max initial registration transmissions");
+    }
+    else
+    {
+        g_options.maxInitialRegistrationTransmissions = 0;
+    }
+
+    if (opt.hasFlag(itemMaxPduEstablishmentTransmissions))
+    {
+        g_options.maxPduEstablishmentTransmissions = utils::ParseInt(opt.getOption(itemMaxPduEstablishmentTransmissions));
+        if (g_options.maxPduEstablishmentTransmissions < 0)
+            throw std::runtime_error("Invalid max PDU establishment transmissions");
+    }
+    else
+    {
+        g_options.maxPduEstablishmentTransmissions = 0;
+    }
+
+    g_options.disableRecoveryRegistration = opt.hasFlag(itemDisableRecoveryRegistration);
 
     g_options.imsi = {};
     if (opt.hasFlag(itemImsi))
@@ -371,6 +430,9 @@ static nr::ue::UeConfig *GetConfigByUe(int ueIndex)
     c->defaultSessions = g_refConfig->defaultSessions;
     c->configureRouting = g_refConfig->configureRouting;
     c->prefixLogger = g_refConfig->prefixLogger;
+    c->maxInitialRegistrationTransmissions = g_refConfig->maxInitialRegistrationTransmissions;
+    c->maxPduEstablishmentTransmissions = g_refConfig->maxPduEstablishmentTransmissions;
+    c->recoveryRegistrationEnabled = g_refConfig->recoveryRegistrationEnabled;
     c->integrityMaxRate = g_refConfig->integrityMaxRate;
     c->uacAic = g_refConfig->uacAic;
     c->uacAcc = g_refConfig->uacAcc;

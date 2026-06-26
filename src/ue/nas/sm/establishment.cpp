@@ -38,8 +38,6 @@ static nas::IEIntegrityProtectionMaximumDataRate MakeIntegrityMaxRate(const Inte
 
 void NasSm::sendEstablishmentRequest(const SessionConfig &config)
 {
-    m_logger->debug("Sending PDU Session Establishment Request");
-
     /* Control the protocol state */
     if (m_mm->m_rmState != ERmState::RM_REGISTERED)
     {
@@ -70,6 +68,15 @@ void NasSm::sendEstablishmentRequest(const SessionConfig &config)
             "Emergency PDU session cannot be requested, another emergency session already established or establishing");
         return;
     }
+
+    int maxTransmissions = m_base->config->maxPduEstablishmentTransmissions;
+    if (maxTransmissions > 0 && m_pduEstablishmentTransmissions >= maxTransmissions)
+    {
+        m_logger->warn("pdu_establishment_attempt_limit_reached maxPduEstablishmentTransmissions=%d", maxTransmissions);
+        return;
+    }
+    m_pduEstablishmentTransmissions++;
+    m_logger->debug("Sending PDU Session Establishment Request");
 
     /* Allocate PSI */
     int psi = allocatePduSessionId(config);

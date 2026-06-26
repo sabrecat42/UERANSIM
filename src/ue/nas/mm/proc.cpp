@@ -50,6 +50,17 @@ void NasMm::initialRegistrationRequired(EInitialRegCause cause)
     if (m_mmState == EMmState::MM_NULL)
         return;
 
+    if (!m_base->config->recoveryRegistrationEnabled && m_initialRegistrationTransmissions > 0)
+    {
+        bool registeredContext = m_rmState == ERmState::RM_REGISTERED || m_mmState == EMmState::MM_REGISTERED;
+        if (registeredContext)
+            m_logger->warn("recovery_registration_suppressed cause=%s", ToJson(cause).str().c_str());
+        else
+            m_logger->warn("initial_registration_attempt_limit_reached maxInitialRegistrationTransmissions=%d cause=%s",
+                           m_base->config->maxInitialRegistrationTransmissions, ToJson(cause).str().c_str());
+        return;
+    }
+
     if (m_procCtl.initialRegistration == cause)
         return;
 

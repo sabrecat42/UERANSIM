@@ -30,6 +30,7 @@ class NasSm
 
     std::array<PduSession *, 16> m_pduSessions{};
     std::array<ProcedureTransaction, 255> m_procedureTransactions{};
+    int m_pduEstablishmentTransmissions{};
 
     friend class UeCmdHandler;
     friend class NasMm;

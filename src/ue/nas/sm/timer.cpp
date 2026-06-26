@@ -55,7 +55,16 @@ void NasSm::onTransactionTimerExpire(int pti)
     case 3580: {
         if (pt.timer->getExpiryCount() < 5)
         {
+            int maxTransmissions = m_base->config->maxPduEstablishmentTransmissions;
+            if (maxTransmissions > 0 && m_pduEstablishmentTransmissions >= maxTransmissions)
+            {
+                m_logger->warn("pdu_establishment_attempt_limit_reached maxPduEstablishmentTransmissions=%d",
+                               maxTransmissions);
+                abortProcedureByPti(pti);
+                break;
+            }
             m_logger->warn("Retransmitting PDU Session Establishment Request due to T3580 expiry");
+            m_pduEstablishmentTransmissions++;
             sendSmMessage(pt.psi, *pt.message);
 
             pt.timer->start(false);
