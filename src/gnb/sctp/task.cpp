@@ -51,6 +51,48 @@ static void NotifyConnectionFailure(NtsTask *associatedTask, int clientId)
     associatedTask->push(std::move(msg));
 }
 
+struct ConnectorArgs
+{
+    SctpTask *sctpTask;
+    NtsTask *associatedTask;
+    int clientId;
+    std::string localAddress;
+    uint16_t localPort;
+    std::string remoteAddress;
+    uint16_t remotePort;
+    sctp::PayloadProtocolId ppid;
+};
+
+static void ConnectorThread(ConnectorArgs *args)
+{
+    std::unique_ptr<ConnectorArgs> ownedArgs{args};
+    sctp::SctpClient *client = nullptr;
+
+    try
+    {
+        client = new sctp::SctpClient(ownedArgs->ppid, ownedArgs->localAddress);
+        client->bind(ownedArgs->localAddress, ownedArgs->localPort);
+        client->connect(ownedArgs->remoteAddress, ownedArgs->remotePort);
+    }
+    catch (const sctp::SctpError &)
+    {
+        delete client;
+        NotifyConnectionFailure(ownedArgs->associatedTask, ownedArgs->clientId);
+        return;
+    }
+
+    auto msg = std::make_unique<NmGnbSctp>(NmGnbSctp::CONNECTION_SUCCESS);
+    msg->clientId = ownedArgs->clientId;
+    msg->remoteAddress = ownedArgs->remoteAddress;
+    msg->remotePort = ownedArgs->remotePort;
+    msg->ppid = ownedArgs->ppid;
+    msg->associatedTask = ownedArgs->associatedTask;
+    msg->client = client;
+
+    if (!ownedArgs->sctpTask->push(std::move(msg)))
+        delete client;
+}
+
 class SctpHandler : public sctp::ISctpHandler
 {
   private:
@@ -144,6 +186,11 @@ void SctpTask::onLoop()
                                               w.remotePort, w.ppid, w.associatedTask);
             break;
         }
+        case NmGnbSctp::CONNECTION_SUCCESS: {
+            receiveSctpConnectionSuccess(w.clientId, w.remoteAddress, w.remotePort, w.ppid, w.associatedTask,
+                                         w.client);
+            break;
+        }
         case NmGnbSctp::CONNECTION_CLOSE: {
             receiveConnectionClose(w.clientId);
             break;
@@ -217,41 +264,27 @@ void SctpTask::receiveSctpConnectionSetupRequest(int clientId, const std::string
 
     m_logger->info("Trying to establish SCTP connection... (%s:%d)", remoteAddress.c_str(), remotePort);
 
-    sctp::SctpClient *client = nullptr;
+    auto *args = new ConnectorArgs{
+        this, associatedTask, clientId, localAddress, localPort, remoteAddress, remotePort, ppid,
+    };
+    std::thread{[](ConnectorArgs *threadArgs) { ConnectorThread(threadArgs); }, args}.detach();
+}
 
-    try
+void SctpTask::receiveSctpConnectionSuccess(int clientId, const std::string &remoteAddress, uint16_t remotePort,
+                                            sctp::PayloadProtocolId ppid, NtsTask *associatedTask,
+                                            sctp::SctpClient *client)
+{
+    auto existing = m_clients.find(clientId);
+    if (existing != m_clients.end())
     {
-        client = new sctp::SctpClient(ppid, localAddress);
-    }
-    catch (const sctp::SctpError &exc)
-    {
-        m_logger->err("SCTP socket creation failed. %s", exc.what());
-        NotifyConnectionFailure(associatedTask, clientId);
-        return;
-    }
+        if (existing->second != nullptr)
+        {
+            m_logger->warn("SCTP client entry already exists for id: %d", clientId);
+            delete client;
+            return;
+        }
 
-    try
-    {
-        client->bind(localAddress, localPort);
-    }
-    catch (const sctp::SctpError &exc)
-    {
-        m_logger->err("Binding to %s:%d failed. %s", localAddress.c_str(), localPort, exc.what());
-        delete client;
-        NotifyConnectionFailure(associatedTask, clientId);
-        return;
-    }
-
-    try
-    {
-        client->connect(remoteAddress, remotePort);
-    }
-    catch (const sctp::SctpError &exc)
-    {
-        m_logger->err("Connecting to %s:%d failed. %s", remoteAddress.c_str(), remotePort, exc.what());
-        delete client;
-        NotifyConnectionFailure(associatedTask, clientId);
-        return;
+        m_clients.erase(existing);
     }
 
     m_logger->info("SCTP connection established (%s:%d)", remoteAddress.c_str(), remotePort);

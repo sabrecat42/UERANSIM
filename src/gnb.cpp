@@ -6,6 +6,7 @@
 // See README, LICENSE, and CONTRIBUTING files for licensing details.
 //
 
+#include <climits>
 #include <iostream>
 #include <stdexcept>
 #include <unordered_map>
@@ -66,6 +67,18 @@ static nr::gnb::GnbConfig *ReadConfigYaml()
         c.address = yaml::GetIpAddress(amfConfig, "address");
         c.port = static_cast<uint16_t>(yaml::GetInt32(amfConfig, "port", 1024, 65535));
         result->amfConfigs.push_back(c);
+    }
+
+    if (yaml::HasField(config, "amfConnectionPolicy"))
+    {
+        const auto policy = config["amfConnectionPolicy"];
+        if (yaml::HasField(policy, "minConnectedAmfsForRadioOn"))
+            result->amfConnectionPolicy.minConnectedAmfsForRadioOn =
+                yaml::GetInt32(policy, "minConnectedAmfsForRadioOn", 1, static_cast<int>(result->amfConfigs.size()));
+        if (yaml::HasField(policy, "retryDisconnectedAmfs"))
+            result->amfConnectionPolicy.retryDisconnectedAmfs = yaml::GetBool(policy, "retryDisconnectedAmfs");
+        if (yaml::HasField(policy, "retryIntervalMs"))
+            result->amfConnectionPolicy.retryIntervalMs = yaml::GetInt32(policy, "retryIntervalMs", 100, INT32_MAX);
     }
 
     for (auto &nssai : yaml::GetSequence(config, "slices"))

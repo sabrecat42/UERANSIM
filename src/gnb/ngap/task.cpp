@@ -17,7 +17,6 @@ namespace nr::gnb
 {
 
 static constexpr int TIMER_ID_AMF_RECONNECT = 1;
-static constexpr int TIMER_PERIOD_AMF_RECONNECT = 5000;
 
 NgapTask::NgapTask(TaskBase *base)
     : m_base{base}, m_ueNgapIdCounter{}, m_downlinkTeidCounter{}, m_isInitialized{}, m_initialAmfSelectionCursor{}
@@ -130,8 +129,24 @@ void NgapTask::retryAmfConnections()
     for (auto &amfCtx : m_amfCtx)
         requestAmfConnection(amfCtx.second);
 
-    if (!m_amfCtx.empty())
-        setTimer(TIMER_ID_AMF_RECONNECT, TIMER_PERIOD_AMF_RECONNECT);
+    if (!m_amfCtx.empty() && m_base->config->amfConnectionPolicy.retryDisconnectedAmfs)
+        setTimer(TIMER_ID_AMF_RECONNECT, m_base->config->amfConnectionPolicy.retryIntervalMs);
+}
+
+bool NgapTask::hasEnoughConnectedAmfsForRadioOn() const
+{
+    int connectedCount = 0;
+    for (auto &amfCtx : m_amfCtx)
+    {
+        if (amfCtx.second->state == EAmfState::CONNECTED)
+            connectedCount++;
+    }
+
+    const int configuredMinimum = m_base->config->amfConnectionPolicy.minConnectedAmfsForRadioOn;
+    if (configuredMinimum > 0)
+        return connectedCount >= configuredMinimum;
+
+    return connectedCount == static_cast<int>(m_amfCtx.size());
 }
 
 } // namespace nr::gnb

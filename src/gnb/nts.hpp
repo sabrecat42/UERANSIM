@@ -244,6 +244,7 @@ struct NmGnbSctp : NtsMessage
     enum PR
     {
         CONNECTION_REQUEST,
+        CONNECTION_SUCCESS,
         CONNECTION_CLOSE,
         CONNECTION_FAILURE,
         ASSOCIATION_SETUP,
@@ -264,12 +265,14 @@ struct NmGnbSctp : NtsMessage
     int clientId{};
 
     // CONNECTION_REQUEST
+    // CONNECTION_SUCCESS
     std::string localAddress{};
     uint16_t localPort{};
     std::string remoteAddress{};
     uint16_t remotePort{};
     sctp::PayloadProtocolId ppid{};
     NtsTask *associatedTask{};
+    sctp::SctpClient *client{};
 
     // ASSOCIATION_SETUP
     int associationId{};

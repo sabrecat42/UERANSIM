@@ -31,6 +31,12 @@ Json ToJson(const GnbConfig &v)
         {"gtp-ip", v.gtpIp},
         {"paging-drx", ToJson(v.pagingDrx)},
         {"ignore-sctp-id", v.ignoreStreamIds},
+        {"amf-connection-policy",
+         Json::Obj({
+             {"min-connected-amfs-for-radio-on", v.amfConnectionPolicy.minConnectedAmfsForRadioOn},
+             {"retry-disconnected-amfs", v.amfConnectionPolicy.retryDisconnectedAmfs},
+             {"retry-interval-ms", v.amfConnectionPolicy.retryIntervalMs},
+         })},
     });
 }
 

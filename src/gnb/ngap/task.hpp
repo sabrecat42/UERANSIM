@@ -117,6 +117,7 @@ class NgapTask : public NtsTask
     /* Interface management */
     void requestAmfConnection(NgapAmfContext *amf);
     void retryAmfConnections();
+    bool hasEnoughConnectedAmfsForRadioOn() const;
     void handleConnectionFailure(int amfId);
     void handleAssociationSetup(int amfId, int ascId, int inCount, int outCount);
     void handleAssociationShutdown(int amfId);

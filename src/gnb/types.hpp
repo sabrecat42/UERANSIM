@@ -301,6 +301,13 @@ struct GnbAmfConfig
     uint16_t port{};
 };
 
+struct GnbAmfConnectionPolicy
+{
+    int minConnectedAmfsForRadioOn{};
+    bool retryDisconnectedAmfs{true};
+    int retryIntervalMs{5000};
+};
+
 // Cell access type, used to populate the NR-NTN TAI Information extension on
 // UserLocationInformation when the cell is on a satellite access type.
 enum class ECellAccessType
@@ -333,6 +340,7 @@ struct GnbConfig
     std::optional<std::string> gtpAdvertiseIp{};
     bool ignoreStreamIds{};
     ECellAccessType cellAccessType{ECellAccessType::TerrestrialNr};
+    GnbAmfConnectionPolicy amfConnectionPolicy{};
 
     /* Assigned by program */
     std::string name{};

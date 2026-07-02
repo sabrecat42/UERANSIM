@@ -290,8 +290,7 @@ void NgapTask::receiveNgSetupResponse(int amfId, ASN_NGAP_NGSetupResponse *msg)
     amf->state = EAmfState::CONNECTED;
     m_logger->info("NG Setup procedure is successful");
 
-    if (!m_isInitialized && std::all_of(m_amfCtx.begin(), m_amfCtx.end(),
-                                        [](auto &amfCtx) { return amfCtx.second->state == EAmfState::CONNECTED; }))
+    if (!m_isInitialized && hasEnoughConnectedAmfsForRadioOn())
     {
         m_isInitialized = true;
 

@@ -19,6 +19,8 @@ amfConfigs:
     port: 31412
   # - address: 10.0.3.87
   #   port: 31413
+  #- address: 10.0.3.87
+  #  port: 31414
 
 # List of supported S-NSSAIs by this gNB
 slices:
