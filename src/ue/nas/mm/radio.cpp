@@ -212,6 +212,7 @@ void NasMm::handleRrcConnectionRelease()
 {
     // TODO
     switchCmState(ECmState::CM_IDLE);
+    triggerConfigurationUpdateRegistrationIfReady();
 }
 
 void NasMm::handleRrcEstablishmentFailure()
@@ -350,6 +351,26 @@ void NasMm::updateProvidedGuti(bool provide)
             m_base->shCtx.providedTmsi.set({});
         }
     }
+}
+
+void NasMm::triggerConfigurationUpdateRegistrationIfReady()
+{
+    if (!m_configUpdateRegistrationPending)
+        return;
+
+    if (m_cmState != ECmState::CM_IDLE)
+        return;
+
+    m_configUpdateRegistrationPending = false;
+
+    if (m_mmState != EMmState::MM_REGISTERED)
+    {
+        m_logger->warn("Configuration Update requested registration discarded because UE is not MM-REGISTERED");
+        return;
+    }
+
+    m_logger->debug("Triggering mobility registration due to Configuration Update registration requested indication");
+    mobilityUpdatingRequired(ERegUpdateCause::CONFIGURATION_UPDATE);
 }
 
 void NasMm::handleRrcFallbackIndication()

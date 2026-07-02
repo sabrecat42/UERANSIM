@@ -183,14 +183,17 @@ void NasMm::receiveConfigurationUpdate(const nas::ConfigurationUpdateCommand &ms
                 //  update procedure and after the emergency PDU session is released, release the existing N1 NAS
                 //  signalling connection, and start a registration procedure for mobility and periodic registration
                 //  update as specified in subclause 5.5.1.3;"
-                // TODO
+                m_logger->warn("Configuration Update requested registration, but emergency PDU session handling is not "
+                               "implemented");
             }
             else // "no emergency PDU Session exists,"
             {
                 // "the UE shall, after the completion of the generic UE configuration
                 //  update procedure, and the release of the existing N1 NAS signalling connection, start a registration
                 //  procedure for mobility and periodic registration update as specified in subclause 5.5.1.3;"
-                // TODO
+                m_logger->debug("Configuration Update requested registration; waiting for N1 NAS signalling release");
+                m_configUpdateRegistrationPending = true;
+                triggerConfigurationUpdateRegistrationIfReady();
             }
         }
 

@@ -61,6 +61,8 @@ class NasMm
     int m_regCounter{};
     // Number of Initial Registration Request transmissions emitted by this UE process.
     int m_initialRegistrationTransmissions{};
+    // Indicates that Configuration Update Command requested registration after N1 release.
+    bool m_configUpdateRegistrationPending{};
     // Service request attempt counter
     int m_serCounter{};
     // Indicates registered for emergency services (Only meaningful in RM-REGISTERED state, or implies the last one)
@@ -178,6 +180,7 @@ class NasMm
     void handleRrcFallbackIndication();
     void handlePaging(const std::vector<GutiMobileIdentity> &tmsiIds);
     void updateProvidedGuti(bool provide = true);
+    void triggerConfigurationUpdateRegistrationIfReady();
 
   private: /* Access Control */
     bool isHighPriority();
