@@ -133,6 +133,7 @@ struct UeConfig
     bool configureRouting{};
     bool prefixLogger{};
     int maxInitialRegistrationTransmissions{};
+    int maxRecoveryRegistrationTransmissions{};
     int maxPduEstablishmentTransmissions{};
     bool recoveryRegistrationEnabled{true};
 

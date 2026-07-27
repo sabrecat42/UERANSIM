@@ -61,6 +61,9 @@ class NasMm
     int m_regCounter{};
     // Number of Initial Registration Request transmissions emitted by this UE process.
     int m_initialRegistrationTransmissions{};
+    // Recovery Initial Registration transmissions after this process registered successfully.
+    int m_recoveryRegistrationTransmissions{};
+    bool m_initialRegistrationCompleted{};
     // Indicates that Configuration Update Command requested registration after N1 release.
     bool m_configUpdateRegistrationPending{};
     // Service request attempt counter

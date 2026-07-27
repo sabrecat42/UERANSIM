@@ -54,14 +54,19 @@ EProcRc NasMm::sendInitialRegistration(EInitialRegCause regCause)
         return EProcRc::STAY;
     }
 
-    int maxTransmissions = m_base->config->maxInitialRegistrationTransmissions;
-    if (maxTransmissions > 0 && m_initialRegistrationTransmissions >= maxTransmissions)
+    bool isRecoveryRegistration = m_initialRegistrationCompleted;
+    int maxTransmissions = isRecoveryRegistration ? m_base->config->maxRecoveryRegistrationTransmissions
+                                                  : m_base->config->maxInitialRegistrationTransmissions;
+    int &transmissions = isRecoveryRegistration ? m_recoveryRegistrationTransmissions
+                                                : m_initialRegistrationTransmissions;
+    if (maxTransmissions > 0 && transmissions >= maxTransmissions)
     {
-        m_logger->warn("initial_registration_attempt_limit_reached maxInitialRegistrationTransmissions=%d cause=%s",
-                       maxTransmissions, ToJson(regCause).str().c_str());
+        m_logger->warn("%s_registration_attempt_limit_reached maxTransmissions=%d cause=%s",
+                       isRecoveryRegistration ? "recovery" : "initial", maxTransmissions,
+                       ToJson(regCause).str().c_str());
         return EProcRc::CANCEL;
     }
-    m_initialRegistrationTransmissions++;
+    transmissions++;
 
     m_logger->debug("Sending %s",
                     nas::utils::EnumToString(isEmergencyReg ? nas::ERegistrationType::EMERGENCY_REGISTRATION
@@ -437,7 +442,10 @@ void NasMm::receiveInitialRegistrationAccept(const nas::RegistrationAccept &msg)
     auto regType = m_lastRegistrationRequest->registrationType.registrationType;
 
     if (regType == nas::ERegistrationType::INITIAL_REGISTRATION)
+    {
         m_registeredForEmergency = false;
+        m_initialRegistrationCompleted = true;
+    }
     else if (regType == nas::ERegistrationType::EMERGENCY_REGISTRATION)
         m_registeredForEmergency = true;
 

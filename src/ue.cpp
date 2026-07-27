@@ -41,6 +41,7 @@ static struct Options
     int count{};
     int tempo{};
     int maxInitialRegistrationTransmissions{};
+    int maxRecoveryRegistrationTransmissions{};
     int maxPduEstablishmentTransmissions{};
     bool disableRecoveryRegistration{};
 } g_options{};
@@ -152,12 +153,16 @@ static nr::ue::UeConfig *ReadConfigYaml()
     // If we have multiple UEs in the same process, then log names should be separated.
     result->prefixLogger = g_options.count > 1;
     result->maxInitialRegistrationTransmissions = g_options.maxInitialRegistrationTransmissions;
+    result->maxRecoveryRegistrationTransmissions = g_options.maxRecoveryRegistrationTransmissions;
     result->maxPduEstablishmentTransmissions = g_options.maxPduEstablishmentTransmissions;
     result->recoveryRegistrationEnabled = !g_options.disableRecoveryRegistration;
 
     if (yaml::HasField(config, "maxInitialRegistrationTransmissions"))
         result->maxInitialRegistrationTransmissions =
             yaml::GetInt32(config, "maxInitialRegistrationTransmissions", 0, INT32_MAX);
+    if (yaml::HasField(config, "maxRecoveryRegistrationTransmissions"))
+        result->maxRecoveryRegistrationTransmissions =
+            yaml::GetInt32(config, "maxRecoveryRegistrationTransmissions", 0, INT32_MAX);
     if (yaml::HasField(config, "maxPduEstablishmentTransmissions"))
         result->maxPduEstablishmentTransmissions =
             yaml::GetInt32(config, "maxPduEstablishmentTransmissions", 0, INT32_MAX);
@@ -287,6 +292,11 @@ static void ReadOptions(int argc, char **argv)
         "max-initial-registration-transmissions",
         "Maximum Initial Registration Request transmissions per UE. 0 keeps default UERANSIM behavior.",
         "count"};
+    opt::OptionItem itemMaxRecoveryRegistrationTransmissions = {
+        std::nullopt,
+        "max-recovery-registration-transmissions",
+        "Maximum fallback Initial Registration Request transmissions after a prior successful registration. 0 keeps default UERANSIM behavior.",
+        "count"};
     opt::OptionItem itemMaxPduEstablishmentTransmissions = {
         std::nullopt,
         "max-pdu-establishment-transmissions",
@@ -305,6 +315,7 @@ static void ReadOptions(int argc, char **argv)
     desc.items.push_back(itemDisableCmd);
     desc.items.push_back(itemDisableRouting);
     desc.items.push_back(itemMaxInitialRegistrationTransmissions);
+    desc.items.push_back(itemMaxRecoveryRegistrationTransmissions);
     desc.items.push_back(itemMaxPduEstablishmentTransmissions);
     desc.items.push_back(itemDisableRecoveryRegistration);
 
@@ -340,6 +351,18 @@ static void ReadOptions(int argc, char **argv)
     else
     {
         g_options.maxInitialRegistrationTransmissions = 0;
+    }
+
+    if (opt.hasFlag(itemMaxRecoveryRegistrationTransmissions))
+    {
+        g_options.maxRecoveryRegistrationTransmissions =
+            utils::ParseInt(opt.getOption(itemMaxRecoveryRegistrationTransmissions));
+        if (g_options.maxRecoveryRegistrationTransmissions < 0)
+            throw std::runtime_error("Invalid max recovery registration transmissions");
+    }
+    else
+    {
+        g_options.maxRecoveryRegistrationTransmissions = 0;
     }
 
     if (opt.hasFlag(itemMaxPduEstablishmentTransmissions))
@@ -431,6 +454,7 @@ static nr::ue::UeConfig *GetConfigByUe(int ueIndex)
     c->configureRouting = g_refConfig->configureRouting;
     c->prefixLogger = g_refConfig->prefixLogger;
     c->maxInitialRegistrationTransmissions = g_refConfig->maxInitialRegistrationTransmissions;
+    c->maxRecoveryRegistrationTransmissions = g_refConfig->maxRecoveryRegistrationTransmissions;
     c->maxPduEstablishmentTransmissions = g_refConfig->maxPduEstablishmentTransmissions;
     c->recoveryRegistrationEnabled = g_refConfig->recoveryRegistrationEnabled;
     c->integrityMaxRate = g_refConfig->integrityMaxRate;
